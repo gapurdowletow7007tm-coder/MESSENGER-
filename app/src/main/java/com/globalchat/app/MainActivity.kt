@@ -6,20 +6,25 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.globalchat.app.core.SupabaseClientProvider
-import com.globalchat.app.data.AuthRepository
-import com.globalchat.app.data.ChatRepository
-import com.globalchat.app.data.GroupRepository
-import com.globalchat.app.data.SocialRepository
+import com.globalchat.app.core.*
+import com.globalchat.app.data.*
 import com.globalchat.app.ui.screens.*
 import com.globalchat.app.ui.theme.GlobalChatTheme
 import com.google.firebase.messaging.FirebaseMessaging
@@ -28,13 +33,14 @@ import io.github.jan.supabase.auth.handleDeeplinks
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleAuthIntent(intent)
         requestNotificationPermissionIfNeeded()
 
+        val prefs = AppPreferences(this)
         val authRepository = AuthRepository()
         val chatRepository = ChatRepository()
         val groupRepository = GroupRepository()
@@ -44,8 +50,52 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val systemDark = isSystemInDarkTheme()
             var isDarkTheme by remember { mutableStateOf(systemDark) }
+            var langCode by remember { mutableStateOf(prefs.getLanguage()) }
+            var biometricEnabled by remember { mutableStateOf(prefs.isBiometricEnabled()) }
+            var isUnlocked by remember { mutableStateOf(!biometricEnabled) }
+            var lockError by remember { mutableStateOf<String?>(null) }
+
+            val strings = remember(langCode) { getUiStrings(langCode) }
 
             GlobalChatTheme(darkTheme = isDarkTheme) {
+                if (!isUnlocked) {
+                    LaunchedEffect(Unit) {
+                        authenticateBiometric(
+                            activity = this@MainActivity,
+                            title = strings.unlockTitle,
+                            subtitle = strings.biometricDesc,
+                            onSuccess = { isUnlocked = true },
+                            onError = { lockError = it }
+                        )
+                    }
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(16.dp))
+                            Text(strings.unlockTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            lockError?.let {
+                                Spacer(Modifier.height(8.dp))
+                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Spacer(Modifier.height(24.dp))
+                            Button(onClick = {
+                                authenticateBiometric(
+                                    activity = this@MainActivity,
+                                    title = strings.unlockTitle,
+                                    subtitle = strings.biometricDesc,
+                                    onSuccess = { isUnlocked = true },
+                                    onError = { lockError = it }
+                                )
+                            }) { Text(strings.unlockButton) }
+                        }
+                    }
+                    return@GlobalChatTheme
+                }
+
                 val navController = rememberNavController()
                 val startDestination = if (authRepository.isLoggedIn()) "home" else "auth"
 
@@ -88,12 +138,24 @@ class MainActivity : ComponentActivity() {
 
                     composable("home") {
                         HomeScreen(
+                            strings = strings,
+                            currentLang = langCode,
+                            biometricEnabled = biometricEnabled,
+                            prefs = prefs,
                             authRepository = authRepository,
                             chatRepository = chatRepository,
                             groupRepository = groupRepository,
                             socialRepository = socialRepository,
                             isDarkTheme = isDarkTheme,
                             onToggleTheme = { isDarkTheme = !isDarkTheme },
+                            onLanguageChange = { code ->
+                                langCode = code
+                                prefs.setLanguage(code)
+                            },
+                            onBiometricToggle = { enabled ->
+                                biometricEnabled = enabled
+                                prefs.setBiometricEnabled(enabled)
+                            },
                             onOpenChat = { chatId, title, isGroup ->
                                 navController.navigate("chat/$chatId/${Uri.encode(title)}/$isGroup")
                             },
