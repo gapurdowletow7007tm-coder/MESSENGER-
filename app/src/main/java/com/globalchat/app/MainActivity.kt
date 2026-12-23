@@ -1,35 +1,48 @@
 package com.globalchat.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.globalchat.app.core.SupabaseClientProvider
 import com.globalchat.app.data.AuthRepository
 import com.globalchat.app.data.ChatRepository
+import com.globalchat.app.data.GroupRepository
 import com.globalchat.app.ui.screens.AuthScreen
 import com.globalchat.app.ui.screens.ChatDetailScreen
+import com.globalchat.app.ui.screens.GroupSettingsScreen
 import com.globalchat.app.ui.screens.HomeScreen
 import com.globalchat.app.ui.theme.GlobalChatTheme
+import com.google.firebase.messaging.FirebaseMessaging
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.handleDeeplinks
 import io.github.jan.supabase.auth.status.SessionStatus
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleAuthIntent(intent)
+        requestNotificationPermissionIfNeeded()
+
         val authRepository = AuthRepository()
         val chatRepository = ChatRepository()
+        val groupRepository = GroupRepository()
 
         setContent {
+            val scope = rememberCoroutineScope()
             val systemDark = isSystemInDarkTheme()
             var isDarkTheme by remember { mutableStateOf(systemDark) }
 
@@ -43,6 +56,11 @@ class MainActivity : ComponentActivity() {
 
                     LaunchedEffect(sessionStatus) {
                         if (sessionStatus is SessionStatus.Authenticated) {
+                            runCatching {
+                                FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                                    scope.launch { groupRepository.saveFcmToken(token) }
+                                }
+                            }
                             navController.navigate("home") {
                                 popUpTo("auth") { inclusive = true }
                                 launchSingleTop = true
@@ -51,17 +69,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                NavHost(
-                    navController = navController,
-                    startDestination = startDestination
-                ) {
+                NavHost(navController = navController, startDestination = startDestination) {
                     composable("auth") {
                         AuthScreen(
                             authRepository = authRepository,
                             onAuthSuccess = {
-                                navController.navigate("home") {
-                                    popUpTo("auth") { inclusive = true }
-                                }
+                                navController.navigate("home") { popUpTo("auth") { inclusive = true } }
                             }
                         )
                     }
@@ -70,16 +83,14 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(
                             authRepository = authRepository,
                             chatRepository = chatRepository,
+                            groupRepository = groupRepository,
                             isDarkTheme = isDarkTheme,
                             onToggleTheme = { isDarkTheme = !isDarkTheme },
                             onOpenChat = { chatId, title, isGroup ->
-                                val safeTitle = Uri.encode(title)
-                                navController.navigate("chat/$chatId/$safeTitle/$isGroup")
+                                navController.navigate("chat/$chatId/${Uri.encode(title)}/$isGroup")
                             },
                             onSignedOut = {
-                                navController.navigate("auth") {
-                                    popUpTo("home") { inclusive = true }
-                                }
+                                navController.navigate("auth") { popUpTo("home") { inclusive = true } }
                             }
                         )
                     }
@@ -94,7 +105,28 @@ class MainActivity : ComponentActivity() {
                             chatTitle = title,
                             isGroup = isGroup,
                             chatRepository = chatRepository,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onOpenGroupSettings = {
+                                navController.navigate("group_settings/$chatId/${Uri.encode(title)}")
+                            }
+                        )
+                    }
+
+                    composable("group_settings/{chatId}/{title}") { entry ->
+                        val chatId = entry.arguments?.getString("chatId").orEmpty()
+                        val title = Uri.decode(entry.arguments?.getString("title").orEmpty())
+
+                        GroupSettingsScreen(
+                            chatId = chatId,
+                            groupTitle = title,
+                            chatRepository = chatRepository,
+                            groupRepository = groupRepository,
+                            onBack = { navController.popBackStack() },
+                            onLeftGroup = {
+                                navController.navigate("home") {
+                                    popUpTo("home") { inclusive = true }
+                                }
+                            }
                         )
                     }
                 }
@@ -110,6 +142,15 @@ class MainActivity : ComponentActivity() {
     private fun handleAuthIntent(intent: Intent?) {
         if (intent != null && SupabaseClientProvider.isConfigured) {
             runCatching { SupabaseClientProvider.client.handleDeeplinks(intent) }
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            }
         }
     }
 }
