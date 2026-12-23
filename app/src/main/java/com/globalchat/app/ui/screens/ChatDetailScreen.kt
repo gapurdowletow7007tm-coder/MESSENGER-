@@ -293,7 +293,11 @@ fun ChatDetailScreen(
                                         Text(
                                             text = msg.replyToText,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (isMine) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (isMine) {
+                                                Color.White.copy(alpha = 0.9f)
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -309,96 +313,92 @@ fun ChatDetailScreen(
                                     )
                                 } else {
                                     when (msg.mediaType) {
-                                        "image" -> if (!msg.mediaUrl.isNullOrBlank()) {
-                                            AsyncImage(
-                                                model = msg.mediaUrl,
-                                                contentDescription = "Fotoğraf",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(210.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .clickable { fullScreenImageUrl = msg.mediaUrl }
-                                            )
-                                            Spacer(Modifier.height(4.dp))
-                                        }
-
-                                        "file" -> if (!msg.mediaUrl.isNullOrBlank()) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(Color.Black.copy(alpha = 0.12f))
-                                                    .clickable {
-                                                        runCatching {
-                                                            context.startActivity(
-                                                                Intent(Intent.ACTION_VIEW, Uri.parse(msg.mediaUrl))
-                                                            )
-                                                        }
-                                                    }
-                                                    .padding(10.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.Description,
-                                                    contentDescription = null,
-                                                    tint = if (isMine) Color.White else MaterialTheme.colorScheme.primary
+                                        "image" -> {
+                                            if (!msg.mediaUrl.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = msg.mediaUrl,
+                                                    contentDescription = "Fotoğraf",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(210.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable { fullScreenImageUrl = msg.mediaUrl }
                                                 )
-                                                Spacer(Modifier.width(8.dp))
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = msg.mediaName ?: "Belge",
-                                                        color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = "Açmak için dokun",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = metaColor
-                                                    )
-                                                }
+                                                Spacer(Modifier.height(4.dp))
                                             }
-                                            Spacer(Modifier.height(4.dp))
                                         }
 
-                                        "audio" -> if (!msg.mediaUrl.isNullOrBlank()) {
-                                            val isPlaying = playingMessageId == msg.id
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(Color.Black.copy(alpha = 0.12f))
-                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                IconButton(
-                                                    onClick = {
-                                                        if (isPlaying) {
-                                                            voiceHelper.stopPlayback()
-                                                            playingMessageId = null
-                                                        } else {
-                                                            playingMessageId = msg.id
-                                                            voiceHelper.playUrl(msg.mediaUrl) {
-                                                                playingMessageId = null
+                                        "file" -> {
+                                            if (!msg.mediaUrl.isNullOrBlank()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(Color.Black.copy(alpha = 0.12f))
+                                                        .clickable {
+                                                            runCatching {
+                                                                context.startActivity(
+                                                                    Intent(Intent.ACTION_VIEW, Uri.parse(msg.mediaUrl))
+                                                                )
                                                             }
                                                         }
-                                                    },
-                                                    modifier = Modifier.size(36.dp)
+                                                        .padding(10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Icon(
-                                                        imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                                        contentDescription = "Oynat",
+                                                        Icons.Rounded.Description,
+                                                        contentDescription = null,
                                                         tint = if (isMine) Color.White else MaterialTheme.colorScheme.primary
                                                     )
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = msg.mediaName ?: "Belge",
+                                                            color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "Açmak için dokun",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = metaColor
+                                                        )
+                                                    }
                                                 }
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(
-                                                    text = if (isPlaying) "Oynatılıyor..." else "Sesli Mesaj",
-                                                    color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Medium
-                                                )
+                                                Spacer(Modifier.height(4.dp))
                                             }
-                                            Spacer(Modifier.height(4.dp
+                                        }
+
+                                        "audio" -> {
+                                            if (!msg.mediaUrl.isNullOrBlank()) {
+                                                val isPlaying = playingMessageId == msg.id
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(Color.Black.copy(alpha = 0.12f))
+                                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            if (isPlaying) {
+                                                                voiceHelper.stopPlayback()
+                                                                playingMessageId = null
+                                                            } else {
+                                                                playingMessageId = msg.id
+                                                                voiceHelper.playUrl(msg.mediaUrl) {
+                                                                    playingMessageId = null
+                                                                }
+                                                            }
+                                                        },
+                                                        modifier = Modifier.size(36.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                            contentDescription = "Oynat",
+                                                            tint = if (isMine) Color.White else MaterialTheme.colorScheme.primary
+                                                        )
+                                       
