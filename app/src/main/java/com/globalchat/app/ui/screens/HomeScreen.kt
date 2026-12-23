@@ -28,9 +28,11 @@ fun HomeScreen(
     authRepository: AuthRepository,
     chatRepository: ChatRepository,
     groupRepository: GroupRepository,
+    socialRepository: SocialRepository,
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onOpenChat: (chatId: String, title: String, isGroup: Boolean) -> Unit,
+    onStartCall: (chatId: String?, peerName: String, callType: String) -> Unit,
     onSignedOut: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -150,9 +152,7 @@ fun HomeScreen(
                                 Box(
                                     modifier = Modifier.size(50.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
                                     contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(if (chat.isGroup) Icons.Rounded.Groups else Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary)
-                                }
+                                ) { Icon(if (chat.isGroup) Icons.Rounded.Groups else Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary) }
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(chat.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -165,7 +165,11 @@ fun HomeScreen(
                 }
             }
 
-            3 -> Column(modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            1 -> StatusChannelTab(socialRepository = socialRepository, modifier = Modifier.padding(padding))
+
+            2 -> CallsTab(socialRepository = socialRepository, onStartCall = onStartCall, modifier = Modifier.padding(padding))
+
+            else -> Column(modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(modifier = Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
@@ -185,14 +189,6 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Rounded.Logout, null); Spacer(Modifier.width(8.dp)); Text("Çıkış Yap")
                 }
-            }
-
-            else -> Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (selectedTab == 1) "24 saatlik Durumlar ve Kanallar Adım 6'da eklenecek."
-                    else "WebRTC Sesli ve Görüntülü Aramalar Adım 6'da eklenecek.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }
