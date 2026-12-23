@@ -44,7 +44,8 @@ fun ChatDetailScreen(
     isGroup: Boolean,
     chatRepository: ChatRepository,
     onBack: () -> Unit,
-    onOpenGroupSettings: () -> Unit = {}
+    onOpenGroupSettings: () -> Unit = {},
+    onStartCall: (callType: String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -126,10 +127,10 @@ fun ChatDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { onStartCall("audio") }) { Icon(Icons.Rounded.Call, "Sesli Arama") }
+                    IconButton(onClick = { onStartCall("video") }) { Icon(Icons.Rounded.Videocam, "Görüntülü Arama") }
                     if (isGroup) {
-                        IconButton(onClick = onOpenGroupSettings) {
-                            Icon(Icons.Rounded.Settings, "Grup Yönetimi")
-                        }
+                        IconButton(onClick = onOpenGroupSettings) { Icon(Icons.Rounded.Settings, "Grup Yönetimi") }
                     }
                 }
             )
