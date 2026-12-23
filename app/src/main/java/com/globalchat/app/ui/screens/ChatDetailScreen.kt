@@ -43,7 +43,8 @@ fun ChatDetailScreen(
     chatTitle: String,
     isGroup: Boolean,
     chatRepository: ChatRepository,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenGroupSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -122,6 +123,13 @@ fun ChatDetailScreen(
                     Column {
                         Text(chatTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (isGroup) "Grup Sohbeti" else "Çevrimiçi", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                },
+                actions = {
+                    if (isGroup) {
+                        IconButton(onClick = onOpenGroupSettings) {
+                            Icon(Icons.Rounded.Settings, "Grup Yönetimi")
+                        }
                     }
                 }
             )
