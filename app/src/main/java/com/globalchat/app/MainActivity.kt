@@ -1,6 +1,7 @@
 package com.globalchat.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,7 +12,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.globalchat.app.core.SupabaseClientProvider
 import com.globalchat.app.data.AuthRepository
+import com.globalchat.app.data.ChatRepository
 import com.globalchat.app.ui.screens.AuthScreen
+import com.globalchat.app.ui.screens.ChatDetailScreen
 import com.globalchat.app.ui.screens.HomeScreen
 import com.globalchat.app.ui.theme.GlobalChatTheme
 import io.github.jan.supabase.auth.auth
@@ -24,6 +27,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         handleAuthIntent(intent)
         val authRepository = AuthRepository()
+        val chatRepository = ChatRepository()
 
         setContent {
             val systemDark = isSystemInDarkTheme()
@@ -33,7 +37,6 @@ class MainActivity : ComponentActivity() {
                 val navController = rememberNavController()
                 val startDestination = if (authRepository.isLoggedIn()) "home" else "auth"
 
-                // Google OAuth dönüşünde oturum açıldığı anda ana ekrana geç
                 if (SupabaseClientProvider.isConfigured) {
                     val sessionStatus by SupabaseClientProvider.client.auth.sessionStatus
                         .collectAsState(initial = SessionStatus.Initializing)
@@ -66,13 +69,32 @@ class MainActivity : ComponentActivity() {
                     composable("home") {
                         HomeScreen(
                             authRepository = authRepository,
+                            chatRepository = chatRepository,
                             isDarkTheme = isDarkTheme,
                             onToggleTheme = { isDarkTheme = !isDarkTheme },
+                            onOpenChat = { chatId, title, isGroup ->
+                                val safeTitle = Uri.encode(title)
+                                navController.navigate("chat/$chatId/$safeTitle/$isGroup")
+                            },
                             onSignedOut = {
                                 navController.navigate("auth") {
                                     popUpTo("home") { inclusive = true }
                                 }
                             }
+                        )
+                    }
+
+                    composable("chat/{chatId}/{title}/{isGroup}") { entry ->
+                        val chatId = entry.arguments?.getString("chatId").orEmpty()
+                        val title = Uri.decode(entry.arguments?.getString("title").orEmpty())
+                        val isGroup = entry.arguments?.getString("isGroup") == "true"
+
+                        ChatDetailScreen(
+                            chatId = chatId,
+                            chatTitle = title,
+                            isGroup = isGroup,
+                            chatRepository = chatRepository,
+                            onBack = { navController.popBackStack() }
                         )
                     }
                 }
