@@ -1,7 +1,14 @@
 package com.globalchat.app.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,15 +25,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import com.globalchat.app.core.VoiceAudioHelper
+import com.globalchat.app.core.readUriPayload
 import com.globalchat.app.data.ChatRepository
 import com.globalchat.app.data.MessageItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -37,16 +53,29 @@ fun ChatDetailScreen(
     chatRepository: ChatRepository,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
     val currentUserId = remember { chatRepository.currentUserId().orEmpty() }
+    val voiceHelper = remember { VoiceAudioHelper(context) }
 
     var messages by remember { mutableStateOf<List<MessageItem>>(emptyList()) }
     var inputText by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<MessageItem?>(null) }
     var editTarget by remember { mutableStateOf<MessageItem?>(null) }
     var selectedMessage by remember { mutableStateOf<MessageItem?>(null) }
+    var fullScreenImageUrl by remember { mutableStateOf<String?>(null) }
+
+    var showAttachMenu by remember { mutableStateOf(false) }
+    var isUploading by remember { mutableStateOf(false) }
+    var isRecording by remember { mutableStateOf(false) }
+    var playingMessageId by remember { mutableStateOf<String?>(null) }
+    var statusError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { voiceHelper.release() }
+    }
 
     fun refreshMessages() {
         scope.launch {
@@ -59,7 +88,45 @@ fun ChatDetailScreen(
         }
     }
 
-    // İlk yükleme + Gerçek zamanlı dinleme (Realtime)
+    fun uploadSelectedUri(uri: Uri, mediaType: String, fallbackName: String) {
+        scope.launch {
+            isUploading = true
+            statusError = null
+            val payload = withContext(Dispatchers.IO) { readUriPayload(context, uri, fallbackName) }
+            if (payload == null) {
+                statusError = "Dosya okunamadı veya 15 MB sınırını aşıyor."
+            } else {
+                chatRepository.uploadAndSendMedia(
+                    chatId = chatId,
+                    mediaType = mediaType,
+                    fileName = payload.first,
+                    bytes = payload.second
+                ).onSuccess {
+                    refreshMessages()
+                }.onFailure {
+                    statusError = "Yükleme hatası: ${it.localizedMessage}"
+                }
+            }
+            isUploading = false
+        }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) uploadSelectedUri(uri, "image", "photo.jpg")
+    }
+
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) uploadSelectedUri(uri, "file", "belge.pdf")
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            isRecording = voiceHelper.startRecording()
+        } else {
+            statusError = "Sesli mesaj için mikrofon izni gereklidir."
+        }
+    }
+
     LaunchedEffect(chatId) {
         refreshMessages()
         val (channel, changeFlow) = chatRepository.openMessagesChannel(chatId)
@@ -98,7 +165,24 @@ fun ChatDetailScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            // Sabitlenen Mesaj Bandı
+            if (isUploading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            statusError?.let { err ->
+                Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { statusError = null }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Kapat", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
             pinnedMessage?.let { pinned ->
                 Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -118,7 +202,6 @@ fun ChatDetailScreen(
                 }
             }
 
-            // Mesaj Listesi
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -172,11 +255,115 @@ fun ChatDetailScreen(
                                     Spacer(Modifier.height(4.dp))
                                 }
 
-                                Text(
-                                    text = if (msg.deletedForEveryone) "Bu mesaj silindi" else msg.content,
-                                    color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    fontStyle = if (msg.deletedForEveryone) FontStyle.Italic else FontStyle.Normal
-                                )
+                                if (msg.deletedForEveryone) {
+                                    Text(
+                                        text = "Bu mesaj silindi",
+                                        color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        fontStyle = FontStyle.Italic
+                                    )
+                                } else {
+                                    when (msg.mediaType) {
+                                        "image" -> if (!msg.mediaUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = msg.mediaUrl,
+                                                contentDescription = "Fotoğraf",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(210.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { fullScreenImageUrl = msg.mediaUrl }
+                                            )
+                                            Spacer(Modifier.height(4.dp))
+                                        }
+
+                                        "file" -> if (!msg.mediaUrl.isNullOrBlank()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color.Black.copy(alpha = 0.12f))
+                                                    .clickable {
+                                                        runCatching {
+                                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(msg.mediaUrl)))
+                                                        }
+                                                    }
+                                                    .padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Description,
+                                                    contentDescription = null,
+                                                    tint = if (isMine) Color.White else MaterialTheme.colorScheme.primary
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = msg.mediaName ?: "Belge",
+                                                        color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "Açmak için dokun",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isMine) Color.White.copy(0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                        }
+
+                                        "audio" -> if (!msg.mediaUrl.isNullOrBlank()) {
+                                            val isPlaying = playingMessageId == msg.id
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color.Black.copy(alpha = 0.12f))
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                IconButton(
+                                                    onClick = {
+                                                        if (isPlaying) {
+                                                            voiceHelper.stopPlayback()
+                                                            playingMessageId = null
+                                                        } else {
+                                                            playingMessageId = msg.id
+                                                            voiceHelper.playUrl(msg.mediaUrl) {
+                                                                playingMessageId = null
+                                                            }
+                                                        }
+                                                    },
+                                                    modifier = Modifier.size(36.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                        contentDescription = "Oynat",
+                                                        tint = if (isMine) Color.White else MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (isPlaying) "Oynatılıyor..." else "Sesli Mesaj",
+                                                    color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                        }
+
+                                        else -> {
+                                            Text(
+                                                text = msg.content,
+                                                color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
 
                                 Row(
                                     modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
@@ -189,189 +376,4 @@ fun ChatDetailScreen(
                                             null,
                                             modifier = Modifier.size(12.dp),
                                             tint = if (isMine) Color.White.copy(0.8f) else MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    if (msg.isEdited && !msg.deletedForEveryone) {
-                                        Text(
-                                            text = "Düzenlendi",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isMine) Color.White.copy(0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Text(
-                                        text = msg.createdAt.takeLast(14).take(5),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isMine) Color.White.copy(0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-
-                        if (msg.reactions.isNotBlank() && !msg.deletedForEveryone) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                tonalElevation = 2.dp,
-                                modifier = Modifier.padding(top = 2.dp)
-                            ) {
-                                Text(
-                                    text = msg.reactions,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Yanıtlama veya Düzenleme Önizleme Çubuğu
-            if (replyTarget != null || editTarget != null) {
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = if (editTarget != null) "Mesajı Düzenle" else "Yanıtlanıyor",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = (editTarget ?: replyTarget)?.content.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(onClick = { replyTarget = null; editTarget = null; inputText = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "İptal")
-                        }
-                    }
-                }
-            }
-
-            // Mesaj Giriş Çubuğu
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    placeholder = { Text("Mesaj yaz...") },
-                    shape = RoundedCornerShape(24.dp),
-                    maxLines = 4,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                FilledIconButton(
-                    onClick = {
-                        val text = inputText.trim()
-                        if (text.isBlank()) return@FilledIconButton
-                        val currentEdit = editTarget
-                        val currentReply = replyTarget
-                        inputText = ""
-                        editTarget = null
-                        replyTarget = null
-
-                        scope.launch {
-                            if (currentEdit != null) {
-                                chatRepository.editMessage(currentEdit.id, text)
-                            } else {
-                                chatRepository.sendMessage(chatId, text, currentReply?.content)
-                            }
-                            refreshMessages()
-                        }
-                    },
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Gönder", tint = Color.White)
-                }
-            }
-        }
-    }
-
-    // Uzun Basma Menüsü (Bottom Sheet)
-    selectedMessage?.let { msg ->
-        val isMine = msg.senderId == currentUserId
-        ModalBottomSheet(onDismissRequest = { selectedMessage = null }) {
-            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-                // Hızlı Emoji Tepkileri
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    listOf("👍", "❤️", "😂", "😮", "🙏", "🔥").forEach { emoji ->
-                        TextButton(onClick = {
-                            selectedMessage = null
-                            scope.launch {
-                                chatRepository.toggleReaction(msg.id, msg.reactions, emoji)
-                                refreshMessages()
-                            }
-                        }) { Text(emoji, style = MaterialTheme.typography.headlineSmall) }
-                    }
-                }
-                HorizontalDivider()
-
-                if (!msg.deletedForEveryone) {
-                    ListItem(
-                        headlineContent = { Text("Yanıtla") },
-                        leadingContent = { Icon(Icons.Rounded.Reply, null) },
-                        modifier = Modifier.combinedClickable(onClick = {
-                            replyTarget = msg
-                            editTarget = null
-                            selectedMessage = null
-                        })
-                    )
-                    ListItem(
-                        headlineContent = { Text("Kopyala") },
-                        leadingContent = { Icon(Icons.Rounded.ContentCopy, null) },
-                        modifier = Modifier.combinedClickable(onClick = {
-                            clipboard.setText(AnnotatedString(msg.content))
-                            selectedMessage = null
-                        })
-                    )
-                    ListItem(
-                        headlineContent = { Text(if (msg.isPinned) "Sabitlemeyi Kaldır" else "Sabitle") },
-                        leadingContent = { Icon(Icons.Rounded.PushPin, null) },
-                        modifier = Modifier.combinedClickable(onClick = {
-                            selectedMessage = null
-                            scope.launch {
-                                chatRepository.togglePinMessage(msg.id, msg.isPinned)
-                                refreshMessages()
-                            }
-                        })
-                    )
-                    if (isMine) {
-                        ListItem(
-                            headlineContent = { Text("Düzenle") },
-                            leadingContent = { Icon(Icons.Rounded.Edit, null) },
-                            modifier = Modifier.combinedClickable(onClick = {
-                                editTarget = msg
-                                replyTarget = null
-                                inputText = msg.content
-                                selectedMessage = null
-                            })
-                        )
-                        ListItem(
-                            headlineContent = { Text("Herkesten Sil", color = MaterialTheme.colorScheme.error) },
-                            leadingContent = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                            modifier = Modifier.combinedClickable(onClick = {
-                                selectedMessage = null
-                                scope.launch {
-                                    chatRepository.deleteMessageForEveryone(msg.id)
-                                    refreshMessages()
-                                }
-                            })
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
+                                 
