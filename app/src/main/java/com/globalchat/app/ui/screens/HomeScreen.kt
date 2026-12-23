@@ -19,10 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.globalchat.app.data.AuthRepository
-import com.globalchat.app.data.ChatListItem
-import com.globalchat.app.data.ChatRepository
-import com.globalchat.app.data.UserProfile
+import com.globalchat.app.data.*
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -30,6 +27,7 @@ import kotlinx.coroutines.launch
 fun HomeScreen(
     authRepository: AuthRepository,
     chatRepository: ChatRepository,
+    groupRepository: GroupRepository,
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onOpenChat: (chatId: String, title: String, isGroup: Boolean) -> Unit,
@@ -46,6 +44,7 @@ fun HomeScreen(
 
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showNewGroupDialog by remember { mutableStateOf(false) }
+    var showJoinCodeDialog by remember { mutableStateOf(false) }
 
     fun loadChats() {
         scope.launch {
@@ -88,18 +87,13 @@ fun HomeScreen(
                 },
                 actions = {
                     if (selectedTab == 0) {
-                        IconButton(onClick = { showNewChatDialog = true }) {
-                            Icon(Icons.Rounded.PersonSearch, contentDescription = "Kişi Ara")
-                        }
-                        IconButton(onClick = { showNewGroupDialog = true }) {
-                            Icon(Icons.Rounded.GroupAdd, contentDescription = "Yeni Grup")
-                        }
-                        IconButton(onClick = { loadChats() }) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Yenile")
-                        }
+                        IconButton(onClick = { showNewChatDialog = true }) { Icon(Icons.Rounded.PersonSearch, "Kişi Ara") }
+                        IconButton(onClick = { showNewGroupDialog = true }) { Icon(Icons.Rounded.GroupAdd, "Yeni Grup") }
+                        IconButton(onClick = { showJoinCodeDialog = true }) { Icon(Icons.Rounded.Link, "Kodla Katıl") }
+                        IconButton(onClick = { loadChats() }) { Icon(Icons.Rounded.Refresh, "Yenile") }
                     }
                     IconButton(onClick = onToggleTheme) {
-                        Icon(if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode, contentDescription = "Tema")
+                        Icon(if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode, "Tema")
                     }
                 }
             )
@@ -116,7 +110,7 @@ fun HomeScreen(
                     NavigationBarItem(
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
-                        icon = { Icon(if (selectedTab == index) selectedIcon else unselectedIcon, contentDescription = label) },
+                        icon = { Icon(if (selectedTab == index) selectedIcon else unselectedIcon, label) },
                         label = { Text(label) }
                     )
                 }
@@ -134,91 +128,47 @@ fun HomeScreen(
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                 )
-
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(listOf("Tümü", "Gruplar", "Sabitlenenler")) { filter ->
-                        FilterChip(
-                            selected = selectedFilter == filter,
-                            onClick = { selectedFilter = filter },
-                            label = { Text(filter) }
-                        )
+                        FilterChip(selected = selectedFilter == filter, onClick = { selectedFilter = filter }, label = { Text(filter) })
                     }
                 }
-
                 when {
-                    isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                    isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     errorText != null -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                         Text("Yükleme hatası: $errorText", color = MaterialTheme.colorScheme.error)
                     }
                     filteredChats.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Rounded.Forum, null, modifier = Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.height(12.dp))
-                            Text("Henüz sohbet yok.", fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "Sağ üstten kişi arayarak birebir sohbet başlatabilir veya yeni grup kurabilirsiniz.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text("Henüz sohbet yok. Sağ üstten kişi arayın veya grup oluşturun.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
                         items(filteredChats, key = { it.chatId }) { chat ->
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenChat(chat.chatId, chat.title, chat.isGroup) }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().clickable { onOpenChat(chat.chatId, chat.title, chat.isGroup) }.padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
-                                    modifier = Modifier
-                                        .size(50.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    modifier = Modifier.size(50.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = if (chat.isGroup) Icons.Rounded.Groups else Icons.Rounded.Person,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
+                                    Icon(if (chat.isGroup) Icons.Rounded.Groups else Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary)
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(chat.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = if (chat.isGroup) "Grup Sohbeti" else "Birebir Sohbet",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Text(if (chat.isGroup) "Grup Sohbeti" else "Birebir Sohbet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                if (chat.isPinned) {
-                                    Icon(Icons.Rounded.PushPin, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                }
+                                if (chat.isPinned) Icon(Icons.Rounded.PushPin, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
                 }
             }
 
-            3 -> Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+            3 -> Column(modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Box(modifier = Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary)
                         }
                         Spacer(Modifier.width(14.dp))
@@ -228,27 +178,19 @@ fun HomeScreen(
                         }
                     }
                 }
-
                 Button(
-                    onClick = {
-                        scope.launch {
-                            authRepository.signOut()
-                            onSignedOut()
-                        }
-                    },
+                    onClick = { scope.launch { authRepository.signOut(); onSignedOut() } },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.Logout, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Çıkış Yap")
+                    Icon(Icons.Rounded.Logout, null); Spacer(Modifier.width(8.dp)); Text("Çıkış Yap")
                 }
             }
 
             else -> Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (selectedTab == 1) "24 saatlik Durumlar ve Kanallar sonraki adımda eklenecek."
-                    else "WebRTC Sesli ve Görüntülü Aramalar sonraki adımda eklenecek.",
+                    text = if (selectedTab == 1) "24 saatlik Durumlar ve Kanallar Adım 6'da eklenecek."
+                    else "WebRTC Sesli ve Görüntülü Aramalar Adım 6'da eklenecek.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -256,19 +198,13 @@ fun HomeScreen(
     }
 
     if (showNewChatDialog) {
-        SearchUserDialog(
-            chatRepository = chatRepository,
-            onDismiss = { showNewChatDialog = false },
-            onUserSelected = { profile ->
-                scope.launch {
-                    chatRepository.startDirectChat(profile).onSuccess { chatId ->
-                        showNewChatDialog = false
-                        loadChats()
-                        onOpenChat(chatId, profile.fullName, false)
-                    }
+        SearchUserDialog(chatRepository = chatRepository, onDismiss = { showNewChatDialog = false }) { profile ->
+            scope.launch {
+                chatRepository.startDirectChat(profile).onSuccess { chatId ->
+                    showNewChatDialog = false; loadChats(); onOpenChat(chatId, profile.fullName, false)
                 }
             }
-        )
+        }
     }
 
     if (showNewGroupDialog) {
@@ -276,93 +212,77 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { showNewGroupDialog = false },
             title = { Text("Yeni Grup Oluştur") },
-            text = {
-                OutlinedTextField(
-                    value = groupName,
-                    onValueChange = { groupName = it },
-                    label = { Text("Grup Adı") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
+            text = { OutlinedTextField(value = groupName, onValueChange = { groupName = it }, label = { Text("Grup Adı") }, singleLine = true) },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (groupName.isNotBlank()) {
-                            scope.launch {
-                                chatRepository.createGroup(groupName).onSuccess { chatId ->
-                                    showNewGroupDialog = false
-                                    loadChats()
-                                    onOpenChat(chatId, groupName.trim(), true)
-                                }
-                            }
+                TextButton(onClick = {
+                    if (groupName.isNotBlank()) scope.launch {
+                        chatRepository.createGroup(groupName).onSuccess { id ->
+                            showNewGroupDialog = false; loadChats(); onOpenChat(id, groupName.trim(), true)
                         }
                     }
-                ) { Text("Oluştur") }
+                }) { Text("Oluştur") }
             },
-            dismissButton = {
-                TextButton(onClick = { showNewGroupDialog = false }) { Text("İptal") }
-            }
+            dismissButton = { TextButton(onClick = { showNewGroupDialog = false }) { Text("İptal") } }
+        )
+    }
+
+    if (showJoinCodeDialog) {
+        var code by remember { mutableStateOf("") }
+        var joinError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showJoinCodeDialog = false },
+            title = { Text("Davet Kodu ile Katıl") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Grup Davet Kodu") }, singleLine = true)
+                    joinError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (code.isNotBlank()) scope.launch {
+                        groupRepository.joinByInviteCode(code)
+                            .onSuccess { res -> showJoinCodeDialog = false; loadChats(); onOpenChat(res.chatId, res.chatName, true) }
+                            .onFailure { joinError = "Kod geçersiz veya bulunamadı." }
+                    }
+                }) { Text("Katıl") }
+            },
+            dismissButton = { TextButton(onClick = { showJoinCodeDialog = false }) { Text("İptal") } }
         )
     }
 }
 
 @Composable
-private fun SearchUserDialog(
-    chatRepository: ChatRepository,
-    onDismiss: () -> Unit,
-    onUserSelected: (UserProfile) -> Unit
-) {
+private fun SearchUserDialog(chatRepository: ChatRepository, onDismiss: () -> Unit, onUserSelected: (UserProfile) -> Unit) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<UserProfile>>(emptyList()) }
-    var searching by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        searching = true
-        chatRepository.searchUsers("").onSuccess { results = it }
-        searching = false
-    }
+    LaunchedEffect(Unit) { chatRepository.searchUsers("").onSuccess { results = it } }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Kişi Ara") },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = {
-                        query = it
-                        scope.launch {
-                            searching = true
-                            chatRepository.searchUsers(it).onSuccess { list -> results = list }
-                            searching = false
-                        }
-                    },
+                    onValueChange = { q -> query = q; scope.launch { chatRepository.searchUsers(q).onSuccess { results = it } } },
                     placeholder = { Text("Ad veya @kullanıcı adı...") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(10.dp))
-                if (searching) {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-                } else if (results.isEmpty()) {
-                    Text("Kullanıcı bulunamadı.", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
-                        items(results, key = { it.id }) { user ->
-                            ListItem(
-                                headlineContent = { Text(user.fullName, fontWeight = FontWeight.SemiBold) },
-                                supportingContent = { Text("@${user.username}") },
-                                modifier = Modifier.clickable { onUserSelected(user) }
-                            )
-                        }
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(modifier = Modifier.heightIn(max = 220.dp)) {
+                    items(results, key = { it.id }) { user ->
+                        ListItem(
+                            headlineContent = { Text(user.fullName) },
+                            supportingContent = { Text("@${user.username}") },
+                            modifier = Modifier.clickable { onUserSelected(user) }
+                        )
                     }
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Kapat") }
-        }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } }
     )
 }
