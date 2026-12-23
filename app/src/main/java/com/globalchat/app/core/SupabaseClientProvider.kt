@@ -18,7 +18,10 @@ object SupabaseClientProvider {
             supabaseUrl = BuildConfig.SUPABASE_URL,
             supabaseKey = BuildConfig.SUPABASE_ANON_KEY
         ) {
-            install(Auth)
+            install(Auth) {
+                scheme = "globalchat"
+                host = "auth-callback"
+            }
             install(Postgrest)
         }
     }
