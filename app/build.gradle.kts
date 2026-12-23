@@ -13,8 +13,8 @@ android {
         applicationId = "com.globalchat.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
 
         val supabaseUrl = (project.findProperty("SUPABASE_URL") as String?) ?: ""
         val supabaseKey = (project.findProperty("SUPABASE_ANON_KEY") as String?) ?: ""
@@ -48,11 +48,15 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Supabase Auth, PostgREST & Realtime
+    // Photo loading
+    implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // Supabase Auth, PostgREST, Realtime & Storage
     val supabaseVersion = "3.0.3"
     implementation("io.github.jan-tennert.supabase:auth-kt:$supabaseVersion")
     implementation("io.github.jan-tennert.supabase:postgrest-kt:$supabaseVersion")
     implementation("io.github.jan-tennert.supabase:realtime-kt:$supabaseVersion")
+    implementation("io.github.jan-tennert.supabase:storage-kt:$supabaseVersion")
     implementation("io.ktor:ktor-client-okhttp:3.0.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 }
