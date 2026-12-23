@@ -19,10 +19,8 @@ import com.globalchat.app.core.SupabaseClientProvider
 import com.globalchat.app.data.AuthRepository
 import com.globalchat.app.data.ChatRepository
 import com.globalchat.app.data.GroupRepository
-import com.globalchat.app.ui.screens.AuthScreen
-import com.globalchat.app.ui.screens.ChatDetailScreen
-import com.globalchat.app.ui.screens.GroupSettingsScreen
-import com.globalchat.app.ui.screens.HomeScreen
+import com.globalchat.app.data.SocialRepository
+import com.globalchat.app.ui.screens.*
 import com.globalchat.app.ui.theme.GlobalChatTheme
 import com.google.firebase.messaging.FirebaseMessaging
 import io.github.jan.supabase.auth.auth
@@ -40,6 +38,7 @@ class MainActivity : ComponentActivity() {
         val authRepository = AuthRepository()
         val chatRepository = ChatRepository()
         val groupRepository = GroupRepository()
+        val socialRepository = SocialRepository()
 
         setContent {
             val scope = rememberCoroutineScope()
@@ -49,6 +48,14 @@ class MainActivity : ComponentActivity() {
             GlobalChatTheme(darkTheme = isDarkTheme) {
                 val navController = rememberNavController()
                 val startDestination = if (authRepository.isLoggedIn()) "home" else "auth"
+
+                fun initiateCall(chatId: String?, peerName: String, callType: String) {
+                    scope.launch {
+                        socialRepository.startCall(chatId, peerName, callType).onSuccess { session ->
+                            navController.navigate("call/${session.id}/${Uri.encode(peerName)}/$callType")
+                        }
+                    }
+                }
 
                 if (SupabaseClientProvider.isConfigured) {
                     val sessionStatus by SupabaseClientProvider.client.auth.sessionStatus
@@ -84,10 +91,14 @@ class MainActivity : ComponentActivity() {
                             authRepository = authRepository,
                             chatRepository = chatRepository,
                             groupRepository = groupRepository,
+                            socialRepository = socialRepository,
                             isDarkTheme = isDarkTheme,
                             onToggleTheme = { isDarkTheme = !isDarkTheme },
                             onOpenChat = { chatId, title, isGroup ->
                                 navController.navigate("chat/$chatId/${Uri.encode(title)}/$isGroup")
+                            },
+                            onStartCall = { chatId, peerName, callType ->
+                                initiateCall(chatId, peerName, callType)
                             },
                             onSignedOut = {
                                 navController.navigate("auth") { popUpTo("home") { inclusive = true } }
@@ -108,7 +119,8 @@ class MainActivity : ComponentActivity() {
                             onBack = { navController.popBackStack() },
                             onOpenGroupSettings = {
                                 navController.navigate("group_settings/$chatId/${Uri.encode(title)}")
-                            }
+                            },
+                            onStartCall = { callType -> initiateCall(chatId, title, callType) }
                         )
                     }
 
@@ -123,10 +135,22 @@ class MainActivity : ComponentActivity() {
                             groupRepository = groupRepository,
                             onBack = { navController.popBackStack() },
                             onLeftGroup = {
-                                navController.navigate("home") {
-                                    popUpTo("home") { inclusive = true }
-                                }
+                                navController.navigate("home") { popUpTo("home") { inclusive = true } }
                             }
+                        )
+                    }
+
+                    composable("call/{callId}/{peerName}/{callType}") { entry ->
+                        val callId = entry.arguments?.getString("callId").orEmpty()
+                        val peerName = Uri.decode(entry.arguments?.getString("peerName").orEmpty())
+                        val callType = entry.arguments?.getString("callType") ?: "audio"
+
+                        CallScreen(
+                            callId = callId,
+                            peerName = peerName,
+                            callType = callType,
+                            socialRepository = socialRepository,
+                            onCallEnded = { navController.popBackStack() }
                         )
                     }
                 }
