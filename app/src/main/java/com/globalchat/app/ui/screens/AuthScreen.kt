@@ -3,6 +3,7 @@ package com.globalchat.app.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -11,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -62,7 +64,7 @@ fun AuthScreen(
             Text(
                 text = when (step) {
                     AuthStep.LOGIN -> "Hesabına güvenli giriş yap"
-                    AuthStep.REGISTER -> "Yeni hesap oluştur"
+                    AuthStep.REGISTER -> "Ücretsiz hesap oluştur"
                     AuthStep.VERIFY -> "E-posta doğrulaması bekleniyor"
                     AuthStep.RESET -> "Şifre sıfırlama bağlantısı al"
                 },
@@ -71,25 +73,6 @@ fun AuthScreen(
             )
 
             Spacer(Modifier.height(24.dp))
-
-            if (!authRepository.isConfigured()) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(
-                            text = "Supabase anahtarları henüz eklenmedi. GitHub Secrets içine SUPABASE_URL ve SUPABASE_ANON_KEY ekleyerek gerçek girişi aktifleştirebilir veya arayüzü hemen inceleyebilirsiniz.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = onAuthSuccess, modifier = Modifier.fillMaxWidth()) {
-                            Text("Arayüzü Önizle (Demo)")
-                        }
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-            }
 
             if (step == AuthStep.REGISTER) {
                 OutlinedTextField(
@@ -119,8 +102,9 @@ fun AuthScreen(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("E-posta") },
+                    label = { Text("E-posta (Gmail vb.)") },
                     leadingIcon = { Icon(Icons.Rounded.Email, null) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -183,8 +167,12 @@ fun AuthScreen(
 
                             AuthStep.REGISTER -> authRepository.signUp(email, password, fullName, username)
                                 .onSuccess {
-                                    step = AuthStep.VERIFY
-                                    message = "Doğrulama e-postası gönderildi."
+                                    if (authRepository.isLoggedIn()) {
+                                        onAuthSuccess()
+                                    } else {
+                                        step = AuthStep.VERIFY
+                                        message = "Doğrulama e-postası gönderildi."
+                                    }
                                 }
                                 .onFailure { isError = true; message = it.localizedMessage ?: "Kayıt başarısız." }
 
@@ -215,6 +203,46 @@ fun AuthScreen(
                         },
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+
+            if (step == AuthStep.LOGIN || step == AuthStep.REGISTER) {
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    HorizontalDivider(modifier = Modifier.weight(1f))
+                    Text(
+                        text = "  veya  ",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider(modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(14.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            isLoading = true
+                            message = null
+                            isError = false
+                            authRepository.signInWithGoogle()
+                                .onFailure {
+                                    isError = true
+                                    message = it.localizedMessage ?: "Google ile giriş başlatılamadı."
+                                }
+                            isLoading = false
+                        }
+                    },
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                ) {
+                    Icon(Icons.Rounded.AccountCircle, contentDescription = null)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Google ile Devam Et", fontWeight = FontWeight.SemiBold)
                 }
             }
 
