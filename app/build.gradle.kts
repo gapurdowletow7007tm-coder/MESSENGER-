@@ -13,8 +13,8 @@ android {
         applicationId = "com.globalchat.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.5.0"
+        versionCode = 7
+        versionName = "2.0.0"
 
         val supabaseUrl = (project.findProperty("SUPABASE_URL") as String?) ?: ""
         val supabaseKey = (project.findProperty("SUPABASE_ANON_KEY") as String?) ?: ""
@@ -39,6 +39,7 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.navigation:navigation-compose:2.8.5")
 
@@ -48,7 +49,11 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
+    // Media, Biometric Lock & QR
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("com.google.firebase:firebase-messaging:24.1.0")
 
     val supabaseVersion = "3.0.3"
