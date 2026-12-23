@@ -9,6 +9,7 @@ import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
+import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -128,9 +129,43 @@ class ChatRepository {
                 put("chat_id", chatId)
                 put("sender_id", myId)
                 put("content", content.trim())
+                put("media_type", "text")
                 if (!replyToText.isNullOrBlank()) {
                     put("reply_to_text", replyToText.take(120))
                 }
+            }
+        ) { select() }.decodeSingle<MessageItem>()
+    }
+
+    suspend fun uploadAndSendMedia(
+        chatId: String,
+        mediaType: String,
+        fileName: String,
+        bytes: ByteArray,
+        caption: String = ""
+    ): Result<MessageItem> = runCatching {
+        val myId = requireUid()
+        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").takeLast(60)
+        val storagePath = "$chatId/${System.currentTimeMillis()}_$safeName"
+
+        val bucket = client.storage.from("chat-media")
+        bucket.upload(storagePath, bytes) { upsert = true }
+        val publicUrl = bucket.publicUrl(storagePath)
+
+        val defaultLabel = when (mediaType) {
+            "image" -> "Fotoğraf"
+            "audio" -> "Sesli mesaj"
+            else -> fileName
+        }
+
+        client.postgrest["messages"].insert(
+            buildJsonObject {
+                put("chat_id", chatId)
+                put("sender_id", myId)
+                put("content", caption.ifBlank { defaultLabel })
+                put("media_type", mediaType)
+                put("media_url", publicUrl)
+                put("media_name", fileName)
             }
         ) { select() }.decodeSingle<MessageItem>()
     }
